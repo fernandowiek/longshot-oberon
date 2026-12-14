@@ -46,22 +46,57 @@ on a command line: `build.cmd D:\Games\oot.nup --jobs 3`.
 
 ## macOS (Apple Silicon)
 
-A community contribution (@yimengfan), tested by its author; Linux/WSL and Windows are the tested builders.
+A community contribution (@yimengfan). Also verified on a MacBook Air with an Apple M1, macOS 27.2.1, 8 CPU cores and
+8 GB RAM, using Homebrew LLVM/LLD 23.1.7 and Python 3.12.16.
 
 ```bash
 brew install llvm lld coreutils python@3.12
-unzip longshot-oberon-3.3.0.zip && cd longshot_oberon
-python3 -m pip install -r requirements.txt
+unzip longshot-oberon-3.3.0.zip
+cd longshot_oberon
+PYTHON="$(brew --prefix python@3.12)/bin/python3.12"
+"$PYTHON" -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
 ```
 
-`deps/llvm` and `deps/python` are Linux binaries and are not used; the PS5 SDK, PS5_Vulkan, FFmpeg and zstd still come
-from the zip. PS5_Vulkan's `ps5-native-tool` is needed as a Mach-O binary: put one at
-`deps/PS5_Vulkan/build/host/ps5-native-tool` (a macOS build of [PS5_Vulkan](https://github.com/mihawk-99/PS5_Vulkan)
-makes one) or name it with `PS5_NATIVE_TOOL`. Then:
+The zip's `ps5-native-tool` is a Linux binary. Check it with `file deps/PS5_Vulkan/build/host/ps5-native-tool`. If it
+reports `ELF` or the file is missing, build the Mach-O helper from the source in the zip:
 
 ```bash
-bash build.sh /path/to/oot.nup
+mkdir -p work/tools
+SDKROOT="$(xcrun --show-sdk-path)" \
+  "$(brew --prefix llvm)/bin/clang++" -std=c++20 -O2 \
+  -Ideps/PS5_Vulkan/tooling/native \
+  deps/PS5_Vulkan/tooling/native/native_app_builder.cpp \
+  deps/PS5_Vulkan/tooling/native/elf_object.cpp \
+  deps/PS5_Vulkan/tooling/native/sce_module_writer.cpp \
+  deps/PS5_Vulkan/tooling/native/self_container.cpp \
+  -lz -o work/tools/ps5-native-tool
+file work/tools/ps5-native-tool
 ```
+
+For the 3.3.0 zip with Homebrew LLVM 23.1.7, apply the [PS5_Vulkan link fix](https://github.com/mihawk-99/PS5_Vulkan/pull/10)
+to the bundled recipe before building. It fixes a missing Linux-target compiler builtins archive; skip this workaround
+with a zip that already includes the fix:
+
+```bash
+curl -fsSL https://github.com/mihawk-99/PS5_Vulkan/pull/10.patch \
+  | patch -d deps/PS5_Vulkan -p1
+```
+
+Run the build with your own `.nup` file:
+
+```bash
+native_tool="$PWD/work/tools/ps5-native-tool"
+bundled_tool="$PWD/deps/PS5_Vulkan/build/host/ps5-native-tool"
+if [[ -f "$bundled_tool" ]] && file -b "$bundled_tool" | grep -q Mach-O; then
+  native_tool="$bundled_tool"
+fi
+PS5_NATIVE_TOOL="$native_tool" \
+PS5_PYTHON="$PWD/.venv/bin/python" \
+bash build.sh "/path/to/your/oot.nup"
+```
+
+The finished title is in `dist/PPSA93339`. The build resumes completed work if interrupted; run the same command again.
 
 ## Put it on the console
 

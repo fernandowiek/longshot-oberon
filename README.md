@@ -235,30 +235,67 @@ when you run it again. From the same zip and game file, `build.cmd` and `build.s
 
 ### Build on macOS
 
-The same release zip builds on Apple Silicon macOS, with Homebrew's toolchain in place of `deps/`'s Linux binaries. The
-PS5 payload SDK, PS5_Vulkan, FFmpeg and zstd still come from the zip; `deps/llvm` and `deps/python` are not used.
+The release zip can build on Apple Silicon macOS using Homebrew's toolchain instead of the Linux binaries in `deps/`.
+This was verified on a MacBook Air with an Apple M1, macOS 27.2.1, 8 CPU cores and 8 GB RAM, using Homebrew LLVM/LLD
+23.1.7 and Python 3.12.16. Allow 10 GB of free disk space and 30–120 minutes for the first build.
 
 ```bash
 brew install llvm lld coreutils python@3.12
-python3 -m pip install -r requirements.txt      # capstone, unicorn, numpy, zstandard, lz4, and the prompt tools
+unzip longshot-oberon-3.3.0.zip
+cd longshot_oberon
+PYTHON="$(brew --prefix python@3.12)/bin/python3.12"
+"$PYTHON" -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
 ```
 
-PS5_Vulkan's `ps5-native-tool` is the one helper the zip carries only as a Linux binary. Put a Mach-O build of it at
-`deps/PS5_Vulkan/build/host/ps5-native-tool` (a macOS build of [PS5_Vulkan](https://github.com/mihawk-99/PS5_Vulkan)
-makes one) or name it with `PS5_NATIVE_TOOL`; `build.sh` stops with a message when the one it finds is not a Mach-O
-binary. `zbic.so` and `liba64emit.so` need nothing: they are built from source on first use, whenever the library in the
-tree cannot be loaded on this machine (`nx2/zbic.py`, `third_party/a64-kit/lift/build_emit.py`).
-
-Then, as on Linux:
+The zip includes `ps5-native-tool` as a Linux binary, so macOS needs a Mach-O build of that helper. Check the bundled
+one:
 
 ```bash
-bash build.sh /path/to/oot.nup
+file deps/PS5_Vulkan/build/host/ps5-native-tool
 ```
 
-`build.sh` finds Homebrew's `clang`, `llvm-ar`, `llvm-objcopy`, `llvm-profdata` and `lld` itself, sets `SDKROOT`
-from `xcrun` so that clang finds the macOS SDK, and takes
-`PS5_CLANG`, `PS5_LLVM_BIN` or `PS5_PYTHON` when set. It also uses `gsha256sum` (coreutils) in place of `sha256sum`,
-`sysctl` for the cores and the memory, and BSD `stat`. The result is the same `dist/PPSA93339` the other two build.
+If it says `Mach-O`, you can use it. If it says `ELF` (or the file is missing), build the helper from the source in the
+zip:
+
+```bash
+mkdir -p work/tools
+SDKROOT="$(xcrun --show-sdk-path)" \
+  "$(brew --prefix llvm)/bin/clang++" -std=c++20 -O2 \
+  -Ideps/PS5_Vulkan/tooling/native \
+  deps/PS5_Vulkan/tooling/native/native_app_builder.cpp \
+  deps/PS5_Vulkan/tooling/native/elf_object.cpp \
+  deps/PS5_Vulkan/tooling/native/sce_module_writer.cpp \
+  deps/PS5_Vulkan/tooling/native/self_container.cpp \
+  -lz -o work/tools/ps5-native-tool
+file work/tools/ps5-native-tool
+```
+
+For the 3.3.0 zip with Homebrew LLVM 23.1.7, apply the [PS5_Vulkan link fix](https://github.com/mihawk-99/PS5_Vulkan/pull/10)
+to the bundled link recipe before building. This resolves the missing Linux-target `libclang_rt.builtins-x86_64.a` error;
+skip this workaround when using a zip that already includes the fix:
+
+```bash
+curl -fsSL https://github.com/mihawk-99/PS5_Vulkan/pull/10.patch \
+  | patch -d deps/PS5_Vulkan -p1
+```
+
+Then run the build, replacing the example path with your own `.nup` file:
+
+```bash
+native_tool="$PWD/work/tools/ps5-native-tool"
+bundled_tool="$PWD/deps/PS5_Vulkan/build/host/ps5-native-tool"
+if [[ -f "$bundled_tool" ]] && file -b "$bundled_tool" | grep -q Mach-O; then
+  native_tool="$bundled_tool"
+fi
+PS5_NATIVE_TOOL="$native_tool" \
+PS5_PYTHON="$PWD/.venv/bin/python" \
+bash build.sh "/path/to/your/oot.nup"
+```
+
+The build output is `dist/PPSA93339`. `build.sh` finds Homebrew's LLVM/LLD tools and sets `SDKROOT` from `xcrun`.
+It also builds `zbic.so` and `liba64emit.so` from source when the bundled Linux libraries cannot load on macOS.
+For more options and troubleshooting, see [HOW_TO_BUILD.md](HOW_TO_BUILD.md).
 
 ### Put it on the console
 
