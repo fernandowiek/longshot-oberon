@@ -74,14 +74,10 @@ SDKROOT="$(xcrun --show-sdk-path)" \
 file work/tools/ps5-native-tool
 ```
 
-For the 3.3.0 zip with Homebrew LLVM 23.1.7, apply the [PS5_Vulkan link fix](https://github.com/mihawk-99/PS5_Vulkan/pull/10)
-to the bundled recipe before building. It fixes a missing Linux-target compiler builtins archive; skip this workaround
-with a zip that already includes the fix:
-
-```bash
-curl -fsSL https://github.com/mihawk-99/PS5_Vulkan/pull/10.patch \
-  | patch -d deps/PS5_Vulkan -p1
-```
+If linking stops with a missing `libclang_rt.builtins-x86_64.a` error, the bundled PS5_Vulkan link recipe may not support
+your Homebrew LLVM version. Check the current [PS5_Vulkan repository](https://github.com/mihawk-99/PS5_Vulkan) for
+updated build instructions and source. This is a dependency/toolchain compatibility issue, not a problem with your
+`.nup` file.
 
 Run the build with your own `.nup` file:
 
